@@ -1,0 +1,6 @@
+{
+  "name": "모아링크 (MoaLink)",
+  "description": "리틀리의 커머스·문의 폼과 인포크링크의 공동구매·자동 DM을 결합한 올인원 크리에이터 멀티링크 스튜디오",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

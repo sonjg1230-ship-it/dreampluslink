@@ -1,0 +1,392 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core helper primitives
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidHandle(handle) {
+      return handle is string && handle.size() >= 3 && handle.size() <= 40 && handle.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isPageOwner(pageId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/pages/$(pageId))
+        && get(/databases/$(database)/documents/pages/$(pageId)).data.ownerId == request.auth.uid;
+    }
+
+    // Validation Blueprints
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'primaryHandle', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'primaryHandle', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.uid == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && isValidHandle(data.primaryHandle)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBusinessCard(card) {
+      return card is map
+        && card.keys().hasAll(['company', 'role', 'phone', 'email', 'location'])
+        && card.keys().hasOnly(['company', 'role', 'phone', 'email', 'location'])
+        && card.company is string && card.company.size() <= 100
+        && card.role is string && card.role.size() <= 100
+        && card.phone is string && card.phone.size() <= 40
+        && card.email is string && card.email.size() <= 120
+        && card.location is string && card.location.size() <= 160;
+    }
+
+    function isValidSnsLinks(sns) {
+      return sns is map
+        && sns.keys().hasAll(['instagram', 'youtube', 'tiktok', 'blog', 'kakao'])
+        && sns.keys().hasOnly(['instagram', 'youtube', 'tiktok', 'blog', 'kakao'])
+        && sns.instagram is string && sns.instagram.size() <= 300
+        && sns.youtube is string && sns.youtube.size() <= 300
+        && sns.tiktok is string && sns.tiktok.size() <= 300
+        && sns.blog is string && sns.blog.size() <= 300
+        && sns.kakao is string && sns.kakao.size() <= 300;
+    }
+
+    function isValidPage(data) {
+      return data.keys().hasAll([
+          'ownerId', 'handle', 'displayName', 'bio', 'avatarUrl', 'theme',
+          'buttonStyle', 'accentColor', 'headerLayout', 'avatarShape',
+          'headerMediaType', 'headerMediaUrl', 'headerMotionPreset',
+          'businessCard', 'snsLinks', 'blocks', 'dailyStats', 'trafficSources',
+          'totalVisits', 'published', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'handle', 'displayName', 'bio', 'avatarUrl', 'theme',
+          'buttonStyle', 'accentColor', 'headerLayout', 'avatarShape',
+          'headerMediaType', 'headerMediaUrl', 'headerMotionPreset',
+          'businessCard', 'snsLinks', 'blocks', 'dailyStats', 'trafficSources',
+          'totalVisits', 'published', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.ownerId)
+        && data.ownerId == request.auth.uid
+        && isValidHandle(data.handle)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+        && data.bio is string && data.bio.size() <= 500
+        && data.avatarUrl is string && data.avatarUrl.size() <= 250000
+        && data.theme in ['editorial-light', 'coral-peach', 'sky-pop', 'warm-linen', 'botanical-slate', 'obsidian-dark']
+        && data.buttonStyle in ['sharp', 'soft', 'rounded']
+        && data.accentColor is string && data.accentColor.size() >= 4 && data.accentColor.size() <= 20
+        && data.headerLayout in ['classic-center', 'cover-banner', 'split-card', 'hero-overlay', 'business-card']
+        && data.avatarShape in ['circle', 'squircle', 'arch', 'portrait', 'none']
+        && data.headerMediaType in ['none', 'image', 'video', 'motion']
+        && data.headerMediaUrl is string && data.headerMediaUrl.size() <= 250000
+        && data.headerMotionPreset in ['sunlight-linen', 'forest-aura', 'midnight-silk']
+        && isValidBusinessCard(data.businessCard)
+        && isValidSnsLinks(data.snsLinks)
+        && data.blocks is list && data.blocks.size() <= 30 && (data.blocks.size() == 0 || data.blocks[0] is map)
+        && data.dailyStats is list && data.dailyStats.size() <= 30 && (data.dailyStats.size() == 0 || data.dailyStats[0] is map)
+        && data.trafficSources is list && data.trafficSources.size() <= 10 && (data.trafficSources.size() == 0 || data.trafficSources[0] is map)
+        && data.totalVisits is int && data.totalVisits >= 0 && data.totalVisits <= 100000000
+        && data.published is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSubmission(data, pageId) {
+      return data.keys().hasAll([
+          'pageId', 'pageOwnerId', 'type', 'customerName', 'contact',
+          'itemTitle', 'detail', 'amount', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'pageId', 'pageOwnerId', 'type', 'customerName', 'contact',
+          'itemTitle', 'detail', 'amount', 'status', 'blockId', 'createdAt'
+        ])
+        && data.pageId == pageId
+        && isValidHandle(data.pageId)
+        && isValidId(data.pageOwnerId)
+        && data.type in ['group-buy', 'digital-product', 'inquiry-form']
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80
+        && data.contact is string && data.contact.size() >= 1 && data.contact.size() <= 120
+        && data.itemTitle is string && data.itemTitle.size() >= 1 && data.itemTitle.size() <= 120
+        && data.detail is string && data.detail.size() >= 1 && data.detail.size() <= 1000
+        && data.amount is int && data.amount >= 0 && data.amount <= 100000000
+        && data.status in ['결제완료', '발송완료', '답변대기', '답변완료']
+        && (!('blockId' in data) || (data.blockId is string && data.blockId.size() <= 64))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidEvent(data, pageId) {
+      return data.keys().hasAll(['pageId', 'pageOwnerId', 'eventType', 'blockId', 'createdAt'])
+        && data.keys().hasOnly(['pageId', 'pageOwnerId', 'eventType', 'blockId', 'createdAt'])
+        && data.pageId == pageId
+        && isValidHandle(data.pageId)
+        && isValidId(data.pageOwnerId)
+        && data.eventType in ['visit', 'click']
+        && data.blockId is string && data.blockId.size() <= 64
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAutoDmRule(data, pageId) {
+      return data.keys().hasAll([
+          'pageId', 'pageOwnerId', 'name', 'postTitle', 'keywords',
+          'messageTemplate', 'targetBlockId', 'followerOnly', 'enabled',
+          'sentCount', 'clickCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'pageId', 'pageOwnerId', 'name', 'postTitle', 'keywords',
+          'messageTemplate', 'targetBlockId', 'followerOnly', 'enabled',
+          'sentCount', 'clickCount', 'createdAt', 'updatedAt'
+        ])
+        && data.pageId == pageId
+        && isValidHandle(data.pageId)
+        && isValidId(data.pageOwnerId)
+        && data.pageOwnerId == request.auth.uid
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.postTitle is string && data.postTitle.size() >= 1 && data.postTitle.size() <= 160
+        && data.keywords is list && data.keywords.size() >= 1 && data.keywords.size() <= 20 && data.keywords[0] is string
+        && data.messageTemplate is string && data.messageTemplate.size() >= 1 && data.messageTemplate.size() <= 1000
+        && data.targetBlockId is string && data.targetBlockId.size() <= 64
+        && data.followerOnly is bool
+        && data.enabled is bool
+        && data.sentCount is int && data.sentCount >= 0 && data.sentCount <= 100000000
+        && data.clickCount is int && data.clickCount >= 0 && data.clickCount <= 100000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAutoDmLog(data, pageId) {
+      return data.keys().hasAll([
+          'pageId', 'pageOwnerId', 'timestamp', 'instagramUser',
+          'commentText', 'matchedRuleName', 'dmPreview', 'status', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'pageId', 'pageOwnerId', 'timestamp', 'instagramUser',
+          'commentText', 'matchedRuleName', 'dmPreview', 'status', 'createdAt'
+        ])
+        && data.pageId == pageId
+        && isValidHandle(data.pageId)
+        && isValidId(data.pageOwnerId)
+        && data.pageOwnerId == request.auth.uid
+        && data.timestamp is string && data.timestamp.size() >= 1 && data.timestamp.size() <= 40
+        && data.instagramUser is string && data.instagramUser.size() >= 1 && data.instagramUser.size() <= 80
+        && data.commentText is string && data.commentText.size() >= 1 && data.commentText.size() <= 500
+        && data.matchedRuleName is string && data.matchedRuleName.size() >= 1 && data.matchedRuleName.size() <= 120
+        && data.dmPreview is string && data.dmPreview.size() >= 1 && data.dmPreview.size() <= 1000
+        && data.status in ['발송완료', '미팔로우 보류', '키워드 미매칭']
+        && data.createdAt is timestamp;
+    }
+
+    // Private User Account Doc
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isSignedIn()
+        && isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUser(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'primaryHandle', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Published Multi-Link Pages
+    match /pages/{pageId} {
+      allow get: if isValidHandle(pageId)
+        && (existing().published == true || (isSignedIn() && existing().ownerId == request.auth.uid));
+      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isVerifiedUser()
+        && isValidHandle(pageId)
+        && isValidPage(incoming())
+        && incoming().handle == pageId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isVerifiedUser()
+        && isValidHandle(pageId)
+        && isValidPage(incoming())
+        && existing().ownerId == request.auth.uid
+        && incoming().ownerId == existing().ownerId
+        && incoming().handle == existing().handle
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'bio', 'avatarUrl', 'theme', 'buttonStyle',
+          'accentColor', 'headerLayout', 'avatarShape', 'headerMediaType',
+          'headerMediaUrl', 'headerMotionPreset', 'businessCard', 'snsLinks',
+          'blocks', 'dailyStats', 'trafficSources', 'totalVisits', 'published',
+          'updatedAt'
+        ]);
+      allow delete: if isSignedIn()
+        && isVerifiedUser()
+        && isValidHandle(pageId)
+        && existing().ownerId == request.auth.uid;
+
+      // Visitor Orders & Inquiry Submissions
+      match /submissions/{submissionId} {
+        allow get: if isSignedIn()
+          && isVerifiedUser()
+          && isValidHandle(pageId)
+          && isValidId(submissionId)
+          && isPageOwner(pageId);
+        allow list: if isSignedIn()
+          && isVerifiedUser()
+          && existing().pageOwnerId == request.auth.uid;
+        allow create: if isValidHandle(pageId)
+          && isValidId(submissionId)
+          && isValidSubmission(incoming(), pageId)
+          && incoming().createdAt == request.time
+          && (
+            (incoming().type == 'group-buy' && incoming().status == '결제완료')
+            || (incoming().type == 'digital-product' && incoming().status == '발송완료')
+            || (incoming().type == 'inquiry-form' && incoming().status == '답변대기')
+          )
+          && exists(/databases/$(database)/documents/pages/$(pageId))
+          && get(/databases/$(database)/documents/pages/$(pageId)).data.published == true
+          && incoming().pageOwnerId == get(/databases/$(database)/documents/pages/$(pageId)).data.ownerId;
+        allow update: if isSignedIn()
+          && isVerifiedUser()
+          && isValidHandle(pageId)
+          && isValidId(submissionId)
+          && isValidSubmission(incoming(), pageId)
+          && isPageOwner(pageId)
+          && existing().pageOwnerId == request.auth.uid
+          && incoming().pageOwnerId == existing().pageOwnerId
+          && incoming().pageId == existing().pageId
+          && incoming().type == existing().type
+          && incoming().createdAt == existing().createdAt
+          && existing().status != '답변완료'
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
+        allow delete: if isSignedIn()
+          && isVerifiedUser()
+          && isValidHandle(pageId)
+          && isValidId(submissionId)
+          && isPageOwner(pageId);
+      }
+
+      // Visitor Visit & Click Events
+      match /events/{eventId} {
+        allow get: if isSignedIn()
+          && isVerifiedUser()
+          && isValidHandle(pageId)
+          && isValidId(eventId)
+          && isPageOwner(pageId);
+        allow list: if isSignedIn()
+          && isVerifiedUser()
+          && existing().pageOwnerId == request.auth.uid;
+        allow create: if isValidHandle(pageId)
+          && isValidId(eventId)
+          && isValidEvent(incoming(), pageId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/pages/$(pageId))
+          && get(/databases/$(database)/documents/pages/$(pageId)).data.published == true
+          && incoming().pageOwnerId == get(/databases/$(database)/documents/pages/$(pageId)).data.ownerId;
+        allow update: if false;
+        allow delete: if isSignedIn()
+          && isVerifiedUser()
+          && isValidHandle(pageId)
+          && isValidId(eventId)
+          && isPageOwner(pageId);
+      }
+
+      // Creator-Only Auto-DM Rules
+      match /autoDmRules/{ruleId} {
+        allow get: if isSignedIn()
+          && isVerifiedUser()
+          && isValidHandle(pageId)
+          && isValidId(ruleId)
+          && isPageOwner(pageId);
+        allow list: if isSignedIn()
+          && isVerifiedUser()
+          && existing().pageOwnerId == request.auth.uid;
+        allow create: if isSignedIn()
+          && isVerifiedUser()
+          && isValidHandle(pageId)
+          && isValidId(ruleId)
+          && isValidAutoDmRule(incoming(), pageId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && isPageOwner(pageId);
+        allow update: if isSignedIn()
+          && isVerifiedUser()
+          && isValidHandle(pageId)
+          && isValidId(ruleId)
+          && isValidAutoDmRule(incoming(), pageId)
+          && isPageOwner(pageId)
+          && incoming().pageId == existing().pageId
+          && incoming().pageOwnerId == existing().pageOwnerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'postTitle', 'keywords', 'messageTemplate',
+            'targetBlockId', 'followerOnly', 'enabled',
+            'sentCount', 'clickCount', 'updatedAt'
+          ]);
+        allow delete: if isSignedIn()
+          && isVerifiedUser()
+          && isValidHandle(pageId)
+          && isValidId(ruleId)
+          && isPageOwner(pageId);
+      }
+
+      // Creator-Only Auto-DM Logs
+      match /autoDmLogs/{logId} {
+        allow get: if isSignedIn()
+          && isVerifiedUser()
+          && isValidHandle(pageId)
+          && isValidId(logId)
+          && isPageOwner(pageId);
+        allow list: if isSignedIn()
+          && isVerifiedUser()
+          && existing().pageOwnerId == request.auth.uid;
+        allow create: if isSignedIn()
+          && isVerifiedUser()
+          && isValidHandle(pageId)
+          && isValidId(logId)
+          && isValidAutoDmLog(incoming(), pageId)
+          && incoming().createdAt == request.time
+          && isPageOwner(pageId);
+        allow update: if false;
+        allow delete: if isSignedIn()
+          && isVerifiedUser()
+          && isValidHandle(pageId)
+          && isValidId(logId)
+          && isPageOwner(pageId);
+      }
+    }
+  }
+}

@@ -1,0 +1,435 @@
+{
+  "entities": {
+    "UserAccount": {
+      "title": "UserAccount",
+      "description": "Private creator account metadata isolated to the authenticated owner.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "primaryHandle": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "primaryHandle", "createdAt", "updatedAt"]
+    },
+    "LinkPage": {
+      "title": "LinkPage",
+      "description": "Published creator multi-link profile, blocks, header design, and aggregate analytics.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "bio": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "avatarUrl": {
+          "type": "string",
+          "maxLength": 250000
+        },
+        "theme": {
+          "type": "string",
+          "enum": [
+            "editorial-light",
+            "coral-peach",
+            "sky-pop",
+            "warm-linen",
+            "botanical-slate",
+            "obsidian-dark"
+          ]
+        },
+        "buttonStyle": {
+          "type": "string",
+          "enum": ["sharp", "soft", "rounded"]
+        },
+        "accentColor": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 20
+        },
+        "headerLayout": {
+          "type": "string",
+          "enum": [
+            "classic-center",
+            "cover-banner",
+            "split-card",
+            "hero-overlay",
+            "business-card"
+          ]
+        },
+        "avatarShape": {
+          "type": "string",
+          "enum": ["circle", "squircle", "arch", "portrait", "none"]
+        },
+        "headerMediaType": {
+          "type": "string",
+          "enum": ["none", "image", "video", "motion"]
+        },
+        "headerMediaUrl": {
+          "type": "string",
+          "maxLength": 250000
+        },
+        "headerMotionPreset": {
+          "type": "string",
+          "enum": ["sunlight-linen", "forest-aura", "midnight-silk"]
+        },
+        "businessCard": {
+          "type": "object"
+        },
+        "snsLinks": {
+          "type": "object"
+        },
+        "blocks": {
+          "type": "array"
+        },
+        "dailyStats": {
+          "type": "array"
+        },
+        "trafficSources": {
+          "type": "array"
+        },
+        "totalVisits": {
+          "type": "integer"
+        },
+        "published": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "handle",
+        "displayName",
+        "bio",
+        "avatarUrl",
+        "theme",
+        "buttonStyle",
+        "accentColor",
+        "headerLayout",
+        "avatarShape",
+        "headerMediaType",
+        "headerMediaUrl",
+        "headerMotionPreset",
+        "businessCard",
+        "snsLinks",
+        "blocks",
+        "dailyStats",
+        "trafficSources",
+        "totalVisits",
+        "published",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PageSubmission": {
+      "title": "PageSubmission",
+      "description": "Visitor group-buy orders, digital purchases, and inquiry form leads for a page.",
+      "type": "object",
+      "properties": {
+        "pageId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pageOwnerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": {
+          "type": "string",
+          "enum": ["group-buy", "digital-product", "inquiry-form"]
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "contact": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "itemTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "amount": {
+          "type": "integer"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["결제완료", "발송완료", "답변대기", "답변완료"]
+        },
+        "blockId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "pageId",
+        "pageOwnerId",
+        "type",
+        "customerName",
+        "contact",
+        "itemTitle",
+        "detail",
+        "amount",
+        "status",
+        "createdAt"
+      ]
+    },
+    "PageEvent": {
+      "title": "PageEvent",
+      "description": "Visitor page visit or block click analytics event.",
+      "type": "object",
+      "properties": {
+        "pageId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pageOwnerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "eventType": {
+          "type": "string",
+          "enum": ["visit", "click"]
+        },
+        "blockId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["pageId", "pageOwnerId", "eventType", "blockId", "createdAt"]
+    },
+    "AutoDmRule": {
+      "title": "AutoDmRule",
+      "description": "Creator-managed Instagram comment-to-DM automation rule.",
+      "type": "object",
+      "properties": {
+        "pageId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pageOwnerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "postTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "keywords": {
+          "type": "array"
+        },
+        "messageTemplate": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "targetBlockId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "followerOnly": {
+          "type": "boolean"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "sentCount": {
+          "type": "integer"
+        },
+        "clickCount": {
+          "type": "integer"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "pageId",
+        "pageOwnerId",
+        "name",
+        "postTitle",
+        "keywords",
+        "messageTemplate",
+        "targetBlockId",
+        "followerOnly",
+        "enabled",
+        "sentCount",
+        "clickCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AutoDmLog": {
+      "title": "AutoDmLog",
+      "description": "Creator-managed Auto-DM simulation and execution log.",
+      "type": "object",
+      "properties": {
+        "pageId": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "pageOwnerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "timestamp": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "instagramUser": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "commentText": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "matchedRuleName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "dmPreview": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["발송완료", "미팔로우 보류", "키워드 미매칭"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "pageId",
+        "pageOwnerId",
+        "timestamp",
+        "instagramUser",
+        "commentText",
+        "matchedRuleName",
+        "dmPreview",
+        "status",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserAccount" },
+      "description": "Private user account document mapping a verified creator UID to their primary handle."
+    },
+    "/pages/{pageId}": {
+      "schema": { "$ref": "#/entities/LinkPage" },
+      "description": "Public multi-link page keyed by unique creator handle slug."
+    },
+    "/pages/{pageId}/submissions/{submissionId}": {
+      "schema": { "$ref": "#/entities/PageSubmission" },
+      "description": "Orders and inquiry leads submitted by visitors on a published multi-link page."
+    },
+    "/pages/{pageId}/events/{eventId}": {
+      "schema": { "$ref": "#/entities/PageEvent" },
+      "description": "Visit and block click analytics events emitted by page visitors."
+    },
+    "/pages/{pageId}/autoDmRules/{ruleId}": {
+      "schema": { "$ref": "#/entities/AutoDmRule" },
+      "description": "Creator-only comment-to-DM automation rules for a page."
+    },
+    "/pages/{pageId}/autoDmLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AutoDmLog" },
+      "description": "Creator-only Auto-DM trigger history logs for a page."
+    }
+  }
+}
