@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowUpRight,
   Check,
@@ -22,6 +22,7 @@ import {
 } from 'lucide-react';
 import { THEME_PRESETS } from '../data/initialState';
 import { sanitizeSafeExternalUrl } from '../firebase';
+import { getInstantThumbnailFallback } from '../services/linkPreviewService';
 import { AvatarShapeStyle, BlockCardSize, LinkBlock, ProfileConfig } from '../types';
 import { HeaderMediaRenderer } from './HeaderMediaRenderer';
 
@@ -82,6 +83,19 @@ function getRemainingLabel(endDate?: string): string {
   return `${hours}시간 남음`;
 }
 
+function isSafeImageSrc(src?: string): string {
+  const trimmed = (src || '').trim();
+  if (!trimmed) return '';
+  if (
+    trimmed.startsWith('/') ||
+    /^https?:\/\//i.test(trimmed) ||
+    /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  return '';
+}
+
 const SafeImage: React.FC<{
   src?: string;
   alt: string;
@@ -90,8 +104,13 @@ const SafeImage: React.FC<{
   isDark: boolean;
 }> = ({ src, alt, className = '', fallbackIcon, isDark }) => {
   const [errored, setErrored] = useState(false);
+  const safeSrc = isSafeImageSrc(src);
 
-  if (!src || errored) {
+  useEffect(() => {
+    setErrored(false);
+  }, [safeSrc]);
+
+  if (!safeSrc || errored) {
     return (
       <div
         className={`flex items-center justify-center ${
@@ -105,7 +124,7 @@ const SafeImage: React.FC<{
 
   return (
     <img
-      src={src}
+      src={safeSrc}
       alt={alt}
       decoding="async"
       referrerPolicy="no-referrer"
@@ -1038,14 +1057,16 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
               if (block.type === 'media') {
                 const safeMediaHref = sanitizeSafeExternalUrl(block.url);
                 const hasExternalUrl = safeMediaHref.length > 0;
+                const resolvedMediaThumb =
+                  block.thumbnailUrl || getInstantThumbnailFallback(block.url);
 
                 if (effectiveSize === 'large') {
                   const largeInner = (
                     <>
                       <div className="relative aspect-[16/9] w-full overflow-hidden">
-                        {block.thumbnailUrl ? (
+                        {resolvedMediaThumb ? (
                           <SafeImage
-                            src={block.thumbnailUrl}
+                            src={resolvedMediaThumb}
                             alt={block.title}
                             isDark={theme.isDark}
                             className="w-full h-full object-cover"
@@ -1114,9 +1135,9 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
                   const mediumInner = (
                     <>
                       <div className="relative w-20 h-16 rounded-lg overflow-hidden shrink-0 border border-black/5">
-                        {block.thumbnailUrl ? (
+                        {resolvedMediaThumb ? (
                           <SafeImage
-                            src={block.thumbnailUrl}
+                            src={resolvedMediaThumb}
                             alt={block.title}
                             isDark={theme.isDark}
                             className="w-full h-full object-cover"
@@ -1172,12 +1193,27 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
 
                 const smallContent = (
                   <>
-                    <div
-                      className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 text-white"
-                      style={{ backgroundColor: profile.accentColor }}
-                    >
-                      <Play className="w-3.5 h-3.5 fill-current" />
-                    </div>
+                    {resolvedMediaThumb ? (
+                      <div className="relative w-9 h-9 rounded-lg overflow-hidden shrink-0 border border-black/5">
+                        <SafeImage
+                          src={resolvedMediaThumb}
+                          alt={block.title}
+                          isDark={theme.isDark}
+                          className="w-full h-full object-cover"
+                          fallbackIcon={<Play className="w-3.5 h-3.5 opacity-60" />}
+                        />
+                        <div className="absolute inset-0 bg-black/20 flex items-center justify-center pointer-events-none">
+                          <Play className="w-3 h-3 text-white fill-current" />
+                        </div>
+                      </div>
+                    ) : (
+                      <div
+                        className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 text-white"
+                        style={{ backgroundColor: profile.accentColor }}
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                      </div>
+                    )}
                     <div className="flex-1 min-w-0">
                       <div className="text-[13px] font-semibold leading-snug truncate">
                         {block.title}
@@ -1367,14 +1403,16 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
               // Standard link block (small / medium / large)
               const safeHref = sanitizeSafeExternalUrl(block.url);
               const hasExternalUrl = safeHref.length > 0;
+              const resolvedLinkThumb =
+                block.thumbnailUrl || getInstantThumbnailFallback(block.url);
 
               if (effectiveSize === 'large') {
                 const largeLinkBody = (
                   <>
-                    {block.thumbnailUrl ? (
+                    {resolvedLinkThumb ? (
                       <div className="aspect-[16/9] w-full overflow-hidden border-b border-black/5">
                         <SafeImage
-                          src={block.thumbnailUrl}
+                          src={resolvedLinkThumb}
                           alt={block.title}
                           isDark={theme.isDark}
                           className="w-full h-full object-cover"
@@ -1436,9 +1474,9 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
                 const mediumLinkBody = (
                   <>
                     <div className="w-16 h-16 rounded-lg overflow-hidden shrink-0 border border-black/5">
-                      {block.thumbnailUrl ? (
+                      {resolvedLinkThumb ? (
                         <SafeImage
-                          src={block.thumbnailUrl}
+                          src={resolvedLinkThumb}
                           alt={block.title}
                           isDark={theme.isDark}
                           className="w-full h-full object-cover"
@@ -1492,11 +1530,23 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
               const linkBody = (
                 <>
                   <div className="flex items-center gap-3 min-w-0">
-                    <div
-                      className={`w-8 h-8 rounded-md flex items-center justify-center shrink-0 ${theme.inputBgClass}`}
-                    >
-                      <Link2 className="w-3.5 h-3.5" />
-                    </div>
+                    {resolvedLinkThumb ? (
+                      <div className="w-9 h-9 rounded-md overflow-hidden shrink-0 border border-black/5">
+                        <SafeImage
+                          src={resolvedLinkThumb}
+                          alt={block.title}
+                          isDark={theme.isDark}
+                          className="w-full h-full object-cover"
+                          fallbackIcon={<Link2 className="w-3.5 h-3.5 opacity-60" />}
+                        />
+                      </div>
+                    ) : (
+                      <div
+                        className={`w-8 h-8 rounded-md flex items-center justify-center shrink-0 ${theme.inputBgClass}`}
+                      >
+                        <Link2 className="w-3.5 h-3.5" />
+                      </div>
+                    )}
                     <div className="min-w-0">
                       <div className="text-[13px] font-semibold truncate">{block.title}</div>
                       {block.subtitle && (

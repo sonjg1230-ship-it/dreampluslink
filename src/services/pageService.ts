@@ -56,8 +56,16 @@ function stripUndefined<T extends Record<string, unknown>>(obj: T): Record<strin
 
 function safeMediaUrl(url: string | undefined): string {
   if (!url) return '';
-  if (url.startsWith('blob:')) return '';
-  return url.slice(0, 245000);
+  const trimmed = url.trim();
+  if (!trimmed || trimmed.startsWith('blob:')) return '';
+  if (
+    trimmed.startsWith('/') ||
+    /^https?:\/\//i.test(trimmed) ||
+    /^data:image\/(png|jpe?g|webp|gif);base64,/i.test(trimmed)
+  ) {
+    return trimmed.slice(0, 245000);
+  }
+  return '';
 }
 
 function sanitizeBlocks(blocks: LinkBlock[]): Record<string, unknown>[] {
@@ -71,7 +79,7 @@ function sanitizeBlocks(blocks: LinkBlock[]): Record<string, unknown>[] {
           : undefined,
       title: String(b.title || '').slice(0, 140),
       subtitle: b.subtitle !== undefined ? String(b.subtitle).slice(0, 300) : undefined,
-      url: b.url !== undefined ? String(b.url).slice(0, 500) : undefined,
+      url: b.url !== undefined ? String(b.url).slice(0, 1000) : undefined,
       thumbnailUrl: b.thumbnailUrl !== undefined ? safeMediaUrl(b.thumbnailUrl) : undefined,
       highlightLabel:
         b.highlightLabel !== undefined ? String(b.highlightLabel).slice(0, 60) : undefined,

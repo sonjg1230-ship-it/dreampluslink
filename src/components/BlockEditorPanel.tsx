@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -7,13 +7,19 @@ import {
   Copy,
   FileText,
   Heading,
+  Image as ImageIcon,
   Link2,
+  Loader2,
   MessageSquare,
   Play,
   Plus,
+  RefreshCw,
   ShoppingBag,
   Trash2,
+  Upload,
 } from 'lucide-react';
+import { compressImageToDataUrl } from '../firebase';
+import { fetchLinkPreview, normalizeHttpUrl } from '../services/linkPreviewService';
 import { BlockCardSize, BlockType, LinkBlock } from '../types';
 
 interface BlockEditorPanelProps {
@@ -137,11 +143,185 @@ function CardLayoutWireframe({ size, active }: { size: BlockCardSize; active: bo
   );
 }
 
+const DEFAULT_LINK_PLACEHOLDERS = new Set([
+  'https://youtube.com',
+  'https://dreamplus.link',
+  'https://dreamplus.link/newsletter',
+]);
+
+const DEFAULT_TITLE_PLACEHOLDERS = new Set([
+  '새 링크 제목',
+  '새 유튜브 / 릴스 콘텐츠',
+]);
+
+const DEFAULT_SUBTITLE_PLACEHOLDERS = new Set([
+  '간단한 설명을 입력하세요',
+  'YouTube · 하이라이트 영상 보기',
+]);
+
 export const BlockEditorPanel: React.FC<BlockEditorPanelProps> = ({
   blocks,
   onChangeBlocks,
 }) => {
   const [expandedId, setExpandedId] = useState<string | null>(blocks[0]?.id || null);
+  const [fetchingPreviewIds, setFetchingPreviewIds] = useState<Record<string, boolean>>({});
+  const [previewFeedbackById, setPreviewFeedbackById] = useState<
+    Record<string, { tone: 'success' | 'error'; message: string }>
+  >({});
+
+  const blocksRef = useRef(blocks);
+  blocksRef.current = blocks;
+  const lastFetchedUrlRef = useRef<Record<string, string>>({});
+  const lastAutoThumbRef = useRef<Record<string, string>>({});
+  const fileInputRef = useRef<Record<string, HTMLInputElement | null>>({});
+
+  const updateBlock = (id: string, patch: Partial<LinkBlock>) => {
+    onChangeBlocks(blocksRef.current.map((b) => (b.id === id ? { ...b, ...patch } : b)));
+  };
+
+  const handleFetchLinkMetadata = async (
+    blockId: string,
+    rawUrl: string,
+    options?: { force?: boolean; silent?: boolean }
+  ) => {
+    const normalized = normalizeHttpUrl(rawUrl);
+    if (!normalized) {
+      if (!options?.silent) {
+        setPreviewFeedbackById((prev) => ({
+          ...prev,
+          [blockId]: {
+            tone: 'error',
+            message: 'https:// 로 시작하는 웹사이트 주소를 먼저 입력해 주세요.',
+          },
+        }));
+      }
+      return;
+    }
+
+    lastFetchedUrlRef.current[blockId] = normalized;
+    setFetchingPreviewIds((prev) => ({ ...prev, [blockId]: true }));
+    if (!options?.silent) {
+      setPreviewFeedbackById((prev) => {
+        const next = { ...prev };
+        delete next[blockId];
+        return next;
+      });
+    }
+
+    try {
+      const preview = await fetchLinkPreview(normalized);
+      const latestBlock = blocksRef.current.find((b) => b.id === blockId);
+      if (!latestBlock) return;
+
+      const patch: Partial<LinkBlock> = {};
+      const canReplaceThumb =
+        options?.force ||
+        !latestBlock.thumbnailUrl ||
+        latestBlock.thumbnailUrl === lastAutoThumbRef.current[blockId];
+
+      if (preview.imageUrl && canReplaceThumb) {
+        patch.thumbnailUrl = preview.imageUrl;
+        lastAutoThumbRef.current[blockId] = preview.imageUrl;
+      }
+
+      if (
+        preview.title &&
+        (!latestBlock.title.trim() || DEFAULT_TITLE_PLACEHOLDERS.has(latestBlock.title.trim()))
+      ) {
+        patch.title = preview.title;
+      }
+
+      if (
+        preview.description &&
+        (!latestBlock.subtitle?.trim() ||
+          DEFAULT_SUBTITLE_PLACEHOLDERS.has(latestBlock.subtitle.trim()))
+      ) {
+        patch.subtitle = preview.description;
+      }
+
+      if (Object.keys(patch).length > 0) {
+        updateBlock(blockId, patch);
+      }
+
+      if (preview.imageUrl) {
+        setPreviewFeedbackById((prev) => ({
+          ...prev,
+          [blockId]: {
+            tone: 'success',
+            message: '연결된 사이트의 대표 이미지를 자동으로 불러왔습니다.',
+          },
+        }));
+      } else if (!options?.silent) {
+        setPreviewFeedbackById((prev) => ({
+          ...prev,
+          [blockId]: {
+            tone: 'error',
+            message: '이 사이트는 대표 이미지(OG)를 제공하지 않아 직접 입력하거나 선택해 주세요.',
+          },
+        }));
+      }
+    } catch (err) {
+      if (!options?.silent) {
+        setPreviewFeedbackById((prev) => ({
+          ...prev,
+          [blockId]: {
+            tone: 'error',
+            message:
+              err instanceof Error
+                ? err.message
+                : '사이트 이미지를 불러오지 못했습니다. 직접 이미지 URL을 입력해 주세요.',
+          },
+        }));
+      }
+    } finally {
+      setFetchingPreviewIds((prev) => ({ ...prev, [blockId]: false }));
+    }
+  };
+
+  // Auto-fetch website thumbnail & metadata when the user enters or pastes a new URL
+  const expandedBlock = blocks.find((b) => b.id === expandedId);
+  const expandedLinkUrl =
+    expandedBlock && (expandedBlock.type === 'link' || expandedBlock.type === 'media')
+      ? expandedBlock.url || ''
+      : '';
+
+  useEffect(() => {
+    if (!expandedBlock || (expandedBlock.type !== 'link' && expandedBlock.type !== 'media')) {
+      return;
+    }
+    const normalized = normalizeHttpUrl(expandedLinkUrl);
+    if (!normalized || DEFAULT_LINK_PLACEHOLDERS.has(normalized)) return;
+    if (lastFetchedUrlRef.current[expandedBlock.id] === normalized) return;
+    if (expandedBlock.thumbnailUrl && expandedBlock.thumbnailUrl !== lastAutoThumbRef.current[expandedBlock.id]) {
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      void handleFetchLinkMetadata(expandedBlock.id, normalized, { silent: true });
+    }, 750);
+
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expandedBlock?.id, expandedBlock?.type, expandedLinkUrl]);
+
+  const handleUploadBlockImage = async (blockId: string, file: File) => {
+    try {
+      const compressed = await compressImageToDataUrl(file, 1000, 180000);
+      updateBlock(blockId, { thumbnailUrl: compressed });
+      setPreviewFeedbackById((prev) => ({
+        ...prev,
+        [blockId]: { tone: 'success', message: '이미지가 업로드되었습니다.' },
+      }));
+    } catch (err) {
+      setPreviewFeedbackById((prev) => ({
+        ...prev,
+        [blockId]: {
+          tone: 'error',
+          message: err instanceof Error ? err.message : '이미지 업로드에 실패했습니다.',
+        },
+      }));
+    }
+  };
 
   const handleAddBlock = (type: BlockType) => {
     const id = `blk-${Date.now()}`;
@@ -206,8 +386,8 @@ export const BlockEditorPanel: React.FC<BlockEditorPanelProps> = ({
           cardSize: defaultSize,
           title: '새 유튜브 / 릴스 콘텐츠',
           subtitle: 'YouTube · 하이라이트 영상 보기',
-          url: 'https://youtube.com',
-          thumbnailUrl: THUMBNAIL_SAMPLES[2].url,
+          url: '',
+          thumbnailUrl: '',
           buttonText: '영상 보러가기',
           enabled: true,
           clicks: 0,
@@ -229,8 +409,8 @@ export const BlockEditorPanel: React.FC<BlockEditorPanelProps> = ({
           cardSize: defaultSize,
           title: '새 링크 제목',
           subtitle: '간단한 설명을 입력하세요',
-          url: 'https://dreamplus.link',
-          thumbnailUrl: THUMBNAIL_SAMPLES[1].url,
+          url: '',
+          thumbnailUrl: '',
           buttonText: '바로가기',
           enabled: true,
           clicks: 0,
@@ -239,10 +419,6 @@ export const BlockEditorPanel: React.FC<BlockEditorPanelProps> = ({
 
     onChangeBlocks([newBlock, ...blocks]);
     setExpandedId(id);
-  };
-
-  const updateBlock = (id: string, patch: Partial<LinkBlock>) => {
-    onChangeBlocks(blocks.map((b) => (b.id === id ? { ...b, ...patch } : b)));
   };
 
   const moveBlock = (index: number, direction: -1 | 1) => {
@@ -546,14 +722,35 @@ export const BlockEditorPanel: React.FC<BlockEditorPanelProps> = ({
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                           <div>
                             <label className="block text-[11px] font-semibold text-[#66645E] mb-1">
-                              연결 URL
+                              연결 URL (입력 시 사이트 이미지 자동 추출)
                             </label>
-                            <input
-                              type="url"
-                              value={block.url || ''}
-                              onChange={(e) => updateBlock(block.id, { url: e.target.value })}
-                              className="w-full px-3 py-2 text-xs font-mono-num border border-[#DCDAD4] rounded-lg bg-white focus:outline-none focus:border-[#141413]"
-                            />
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="url"
+                                placeholder="https://youtube.com/... 또는 사이트 주소"
+                                value={block.url || ''}
+                                onChange={(e) => updateBlock(block.id, { url: e.target.value })}
+                                className="flex-1 min-w-0 px-3 py-2 text-xs font-mono-num border border-[#DCDAD4] rounded-lg bg-white focus:outline-none focus:border-[#141413]"
+                              />
+                              <button
+                                type="button"
+                                disabled={Boolean(fetchingPreviewIds[block.id])}
+                                onClick={() =>
+                                  void handleFetchLinkMetadata(block.id, block.url || '', {
+                                    force: true,
+                                  })
+                                }
+                                title="연결된 사이트에서 대표 이미지와 제목 불러오기"
+                                className="px-2.5 py-2 text-[11px] font-semibold border border-[#C7D2FE] bg-[#EEF2FF] text-[#4F46E5] rounded-lg hover:bg-[#E0E7FF] transition-colors inline-flex items-center gap-1 whitespace-nowrap shrink-0 disabled:opacity-60"
+                              >
+                                {fetchingPreviewIds[block.id] ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <RefreshCw className="w-3.5 h-3.5" />
+                                )}
+                                <span>이미지 불러오기</span>
+                              </button>
+                            </div>
                           </div>
                           <div>
                             <label className="block text-[11px] font-semibold text-[#66645E] mb-1">
@@ -567,10 +764,71 @@ export const BlockEditorPanel: React.FC<BlockEditorPanelProps> = ({
                             />
                           </div>
                         </div>
-                        <div>
-                          <label className="block text-[11px] font-semibold text-[#66645E] mb-1">
-                            카드 썸네일 이미지 (중간카드·큰카드용)
+
+                        {previewFeedbackById[block.id] && (
+                          <p
+                            className={`text-[11px] ${
+                              previewFeedbackById[block.id].tone === 'success'
+                                ? 'text-emerald-700'
+                                : 'text-rose-600'
+                            }`}
+                          >
+                            {previewFeedbackById[block.id].message}
+                          </p>
+                        )}
+
+                        <div className="space-y-2">
+                          <label className="block text-[11px] font-semibold text-[#66645E]">
+                            카드 썸네일 이미지 (작은·중간·큰카드 공통 적용)
                           </label>
+                          <div className="flex items-center gap-2">
+                            <div className="w-10 h-10 rounded-lg border border-[#DCDAD4] bg-white overflow-hidden flex items-center justify-center shrink-0">
+                              {block.thumbnailUrl &&
+                              /^(\/|https?:\/\/|data:image\/(png|jpe?g|webp|gif);base64,)/i.test(
+                                block.thumbnailUrl.trim()
+                              ) ? (
+                                <img
+                                  src={block.thumbnailUrl.trim()}
+                                  alt={block.title || '썸네일'}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <ImageIcon className="w-4 h-4 text-[#94A3B8]" />
+                              )}
+                            </div>
+                            <input
+                              type="url"
+                              placeholder="이미지 URL 직접 입력 (자동 추출 또는 붙여넣기)"
+                              value={block.thumbnailUrl || ''}
+                              onChange={(e) =>
+                                updateBlock(block.id, { thumbnailUrl: e.target.value })
+                              }
+                              className="flex-1 min-w-0 px-3 py-2 text-xs font-mono-num border border-[#DCDAD4] rounded-lg bg-white focus:outline-none focus:border-[#141413]"
+                            />
+                            <input
+                              ref={(el) => {
+                                fileInputRef.current[block.id] = el;
+                              }}
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (file) void handleUploadBlockImage(block.id, file);
+                                e.target.value = '';
+                              }}
+                            />
+                            <button
+                              type="button"
+                              onClick={() => fileInputRef.current[block.id]?.click()}
+                              className="px-2.5 py-2 text-[11px] font-medium border border-[#DCDAD4] bg-white text-[#141413] rounded-lg hover:bg-[#F4F3EF] inline-flex items-center gap-1 whitespace-nowrap shrink-0"
+                            >
+                              <Upload className="w-3.5 h-3.5" />
+                              <span>업로드</span>
+                            </button>
+                          </div>
+
                           <div className="flex flex-wrap items-center gap-1.5">
                             <button
                               type="button"
