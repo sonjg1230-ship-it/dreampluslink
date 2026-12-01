@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="dreamplusGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#4F46E5" />
+      <stop offset="50%" stop-color="#6366F1" />
+      <stop offset="100%" stop-color="#F43F5E" />
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#dreamplusGrad)" />
+  <g transform="translate(14 14) scale(1.5)">
+    <path
+      d="M10 13a5 5 0 0 0 7.54.54l2.22-2.22a5 5 0 0 0-7.07-7.07l-1.27 1.26"
+      stroke="#FFFFFF"
+      stroke-width="2.3"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <path
+      d="M14 11a5 5 0 0 0-7.54-.54L4.24 12.68a5 5 0 0 0 7.07 7.07l1.26-1.26"
+      stroke="#FFFFFF"
+      stroke-width="2.3"
+      stroke-linecap="round"
+      stroke-linejoin="round"
+    />
+    <path
+      d="M18.5 16v5M16 18.5h5"
+      stroke="#FDE047"
+      stroke-width="2.4"
+      stroke-linecap="round"
+    />
+  </g>
+</svg>
