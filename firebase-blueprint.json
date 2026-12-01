@@ -68,10 +68,14 @@
           "enum": [
             "editorial-light",
             "coral-peach",
-            "sky-pop",
             "warm-linen",
+            "matcha-cream",
+            "sky-pop",
+            "lavender-mist",
+            "obsidian-dark",
             "botanical-slate",
-            "obsidian-dark"
+            "royal-plum",
+            "velvet-espresso"
           ]
         },
         "buttonStyle": {

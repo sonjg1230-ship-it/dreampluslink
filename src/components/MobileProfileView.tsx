@@ -20,6 +20,7 @@ import {
   Youtube,
 } from 'lucide-react';
 import { THEME_PRESETS } from '../data/initialState';
+import { sanitizeSafeExternalUrl } from '../firebase';
 import { AvatarShapeStyle, LinkBlock, ProfileConfig } from '../types';
 import { HeaderMediaRenderer } from './HeaderMediaRenderer';
 
@@ -121,7 +122,7 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
   onSubmitInquiry,
   isPublicFullPage = false,
 }) => {
-  const theme = THEME_PRESETS[profile.theme];
+  const theme = THEME_PRESETS[profile.theme] || THEME_PRESETS['editorial-light'];
   const radiusClass = getButtonRadiusClass(profile.buttonStyle);
   const showAvatar = profile.avatarShape !== 'none';
   const avatarShape = getAvatarShapeClass(profile.avatarShape || 'circle');
@@ -182,8 +183,15 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
     setOrderCompletedId(null);
   };
 
+  const [lastSubmitAt, setLastSubmitAt] = useState(0);
+
   const handleConfirmOrder = async (e: React.FormEvent) => {
     e.preventDefault();
+    const now = Date.now();
+    if (now - lastSubmitAt < 3000) {
+      showToast('잠시 후 다시 시도해 주세요.');
+      return;
+    }
     if (!checkoutBlock || !buyerName.trim() || !buyerContact.trim() || orderSubmitting) return;
     setOrderSubmitting(true);
     try {
@@ -193,6 +201,7 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
         contact: buyerContact.trim(),
         selectedOption,
       });
+      setLastSubmitAt(Date.now());
       setOrderCompletedId(checkoutBlock.id);
       showToast('주문이 접수되어 대시보드에 기록되었습니다.');
     } catch {
@@ -228,6 +237,11 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
 
   const handleInquirySubmit = async (e: React.FormEvent, block: LinkBlock) => {
     e.preventDefault();
+    const now = Date.now();
+    if (now - lastSubmitAt < 3000) {
+      showToast('잠시 후 다시 시도해 주세요.');
+      return;
+    }
     const current = getInquiryData(block);
     if (!current.name.trim() || !current.contact.trim() || !current.message.trim()) return;
     onBlockClick(block.id);
@@ -239,6 +253,7 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
         topic: current.topic,
         message: current.message.trim(),
       });
+      setLastSubmitAt(Date.now());
       setInquiryState({
         ...inquiryState,
         [block.id]: {
@@ -261,12 +276,12 @@ export const MobileProfileView: React.FC<MobileProfileViewProps> = ({
   };
 
   const activeSocials = [
-    { key: 'instagram', label: 'Instagram', url: profile.snsLinks.instagram, icon: Instagram },
-    { key: 'youtube', label: 'YouTube', url: profile.snsLinks.youtube, icon: Youtube },
-    { key: 'blog', label: 'Blog', url: profile.snsLinks.blog, icon: Globe },
-    { key: 'kakao', label: 'KakaoTalk', url: profile.snsLinks.kakao, icon: MessageCircle },
-    { key: 'tiktok', label: 'TikTok', url: profile.snsLinks.tiktok, icon: Play },
-  ].filter((item) => item.url.trim().length > 0);
+    { key: 'instagram', label: 'Instagram', url: sanitizeSafeExternalUrl(profile.snsLinks.instagram), icon: Instagram },
+    { key: 'youtube', label: 'YouTube', url: sanitizeSafeExternalUrl(profile.snsLinks.youtube), icon: Youtube },
+    { key: 'blog', label: 'Blog', url: sanitizeSafeExternalUrl(profile.snsLinks.blog), icon: Globe },
+    { key: 'kakao', label: 'KakaoTalk', url: sanitizeSafeExternalUrl(profile.snsLinks.kakao), icon: MessageCircle },
+    { key: 'tiktok', label: 'TikTok', url: sanitizeSafeExternalUrl(profile.snsLinks.tiktok), icon: Play },
+  ].filter((item) => item.url.length > 0);
 
   const hasCoverMedia = profile.headerMediaType && profile.headerMediaType !== 'none';
 

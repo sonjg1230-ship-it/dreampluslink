@@ -97,10 +97,14 @@ function sanitizeBlocks(blocks: LinkBlock[]): Record<string, unknown>[] {
 const ALLOWED_THEMES = new Set([
   'editorial-light',
   'coral-peach',
-  'sky-pop',
   'warm-linen',
-  'botanical-slate',
+  'matcha-cream',
+  'sky-pop',
+  'lavender-mist',
   'obsidian-dark',
+  'botanical-slate',
+  'royal-plum',
+  'velvet-espresso',
 ]);
 const ALLOWED_BUTTON_STYLES = new Set(['sharp', 'soft', 'rounded']);
 const ALLOWED_HEADER_LAYOUTS = new Set([
@@ -500,6 +504,15 @@ export async function fetchPublicPage(
   }
 }
 
+function normalizeThemeId(raw: unknown): ProfileConfig['theme'] {
+  if (typeof raw === 'string' && ALLOWED_THEMES.has(raw)) {
+    return raw as ProfileConfig['theme'];
+  }
+  if (raw === 'rose-quartz') return 'coral-peach';
+  if (raw === 'terracotta-clay') return 'warm-linen';
+  return 'editorial-light';
+}
+
 function parsePageDoc(data: Record<string, unknown>): FirestorePageSnapshot {
   const profile: ProfileConfig = {
     ...INITIAL_STATE.profile,
@@ -507,7 +520,7 @@ function parsePageDoc(data: Record<string, unknown>): FirestorePageSnapshot {
     handle: String(data.handle || INITIAL_STATE.profile.handle),
     bio: String(data.bio ?? ''),
     avatarUrl: String(data.avatarUrl ?? ''),
-    theme: (data.theme as ProfileConfig['theme']) || INITIAL_STATE.profile.theme,
+    theme: normalizeThemeId(data.theme),
     buttonStyle:
       (data.buttonStyle as ProfileConfig['buttonStyle']) || INITIAL_STATE.profile.buttonStyle,
     accentColor: String(data.accentColor || INITIAL_STATE.profile.accentColor),
@@ -547,6 +560,10 @@ function parsePageDoc(data: Record<string, unknown>): FirestorePageSnapshot {
   };
 }
 
+function randomSuffix(length = 6): string {
+  return Math.random().toString(36).slice(2).replace(/[^a-z0-9]/gi, '').padEnd(length, '0').slice(0, length);
+}
+
 export async function recordPublicEvent(
   pageId: string,
   pageOwnerId: string,
@@ -554,14 +571,14 @@ export async function recordPublicEvent(
   blockId: string
 ): Promise<void> {
   if (!isValidHandleSlug(pageId) || !pageOwnerId) return;
-  const eventId = `evt_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const eventId = `evt_${Date.now()}_${randomSuffix(6)}`;
   const path = `pages/${pageId}/events/${eventId}`;
   try {
     await setDoc(doc(db, 'pages', pageId, 'events', eventId), {
       pageId,
       pageOwnerId,
       eventType,
-      blockId: blockId.slice(0, 64),
+      blockId: (blockId || 'page').trim().slice(0, 64) || 'page',
       createdAt: serverTimestamp(),
     });
   } catch (err) {
@@ -581,7 +598,7 @@ export async function submitPublicOrderOrInquiry(params: {
   blockId?: string;
 }): Promise<string> {
   const prefix = params.type === 'inquiry-form' ? 'INQ' : 'ORD';
-  const subId = `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+  const subId = `${prefix}_${Date.now()}_${randomSuffix(6).toUpperCase()}`;
   const path = `pages/${params.pageId}/submissions/${subId}`;
 
   const status: RecordStatus =
@@ -590,6 +607,10 @@ export async function submitPublicOrderOrInquiry(params: {
       : params.type === 'digital-product'
       ? '발송완료'
       : '답변대기';
+
+  const safeAmount =
+    params.type === 'inquiry-form' ? 0 : Math.max(0, Math.round(params.amount || 0));
+  const safeBlockId = (params.blockId || 'direct').trim().slice(0, 64) || 'direct';
 
   try {
     await setDoc(doc(db, 'pages', params.pageId, 'submissions', subId), {
@@ -600,9 +621,9 @@ export async function submitPublicOrderOrInquiry(params: {
       contact: params.contact.trim().slice(0, 120),
       itemTitle: params.itemTitle.trim().slice(0, 120),
       detail: params.detail.trim().slice(0, 1000) || '기본',
-      amount: Math.max(0, Math.round(params.amount || 0)),
+      amount: safeAmount,
       status,
-      blockId: (params.blockId || '').slice(0, 64),
+      blockId: safeBlockId,
       createdAt: serverTimestamp(),
     });
     return subId;

@@ -29,7 +29,9 @@ import { ThemeCustomizerPanel } from './components/ThemeCustomizerPanel';
 import { INITIAL_STATE } from './data/initialState';
 import {
   auth,
+  isAuthorizedStudioUser,
   isValidHandleSlug,
+  OWNER_EMAIL,
   sanitizeHandle,
   signInWithGoogle,
   signOutCreator,
@@ -220,9 +222,20 @@ export default function App() {
     };
   }, [routePublicHandle]);
 
-  // Provision / Load creator workspace once signed in
+  // Provision / Load creator workspace once signed in (single-owner locked)
   useEffect(() => {
-    if (!authReady || !currentUser) return;
+    if (!authReady || !currentUser || routePublicHandle) return;
+
+    if (!isAuthorizedStudioUser(currentUser)) {
+      setSyncStatus('local');
+      setActivePageId(null);
+      setAuthError(
+        `이 스튜디오는 지정된 관리자 계정(${OWNER_EMAIL}) 전용으로 잠금 설정되어 있습니다.`
+      );
+      void signOutCreator();
+      return;
+    }
+
     let cancelled = false;
     setSyncStatus('syncing');
 
@@ -244,11 +257,13 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, [authReady, currentUser]);
+  }, [authReady, currentUser, routePublicHandle]);
 
-  // Attach Firestore real-time listeners only when auth is ready & user is signed in
+  // Attach Firestore real-time listeners only when auth is ready & authorized owner is signed in
   useEffect(() => {
-    if (!authReady || !currentUser || !activePageId) return;
+    if (!authReady || !currentUser || !activePageId || !isAuthorizedStudioUser(currentUser)) {
+      return;
+    }
 
     const unsubscribe = subscribeCreatorWorkspace(activePageId, currentUser.uid, {
       onPage: (snapshot) => {

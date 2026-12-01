@@ -24,6 +24,10 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function isStudioOwner() {
+      return isVerifiedUser() && request.auth.token.email == 'sonjg1230@gmail.com';
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -103,7 +107,11 @@ service cloud.firestore {
         && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
         && data.bio is string && data.bio.size() <= 500
         && data.avatarUrl is string && data.avatarUrl.size() <= 250000
-        && data.theme in ['editorial-light', 'coral-peach', 'sky-pop', 'warm-linen', 'botanical-slate', 'obsidian-dark']
+        && data.theme in [
+          'editorial-light', 'coral-peach', 'warm-linen', 'matcha-cream',
+          'sky-pop', 'lavender-mist', 'obsidian-dark', 'botanical-slate',
+          'royal-plum', 'velvet-espresso'
+        ]
         && data.buttonStyle in ['sharp', 'soft', 'rounded']
         && data.accentColor is string && data.accentColor.size() >= 4 && data.accentColor.size() <= 20
         && data.headerLayout in ['classic-center', 'cover-banner', 'split-card', 'hero-overlay', 'business-card']
@@ -206,19 +214,17 @@ service cloud.firestore {
         && data.createdAt is timestamp;
     }
 
-    // Private User Account Doc
+    // Private User Account Doc (Locked to Single Studio Owner)
     match /users/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId);
+      allow get: if isValidId(userId) && isStudioOwner() && isOwner(userId);
       allow list: if false;
-      allow create: if isSignedIn()
-        && isVerifiedUser()
+      allow create: if isStudioOwner()
         && isValidId(userId)
         && isOwner(userId)
         && isValidUser(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isSignedIn()
-        && isVerifiedUser()
+      allow update: if isStudioOwner()
         && isValidId(userId)
         && isOwner(userId)
         && isValidUser(incoming())
@@ -232,17 +238,15 @@ service cloud.firestore {
     // Published Multi-Link Pages
     match /pages/{pageId} {
       allow get: if isValidHandle(pageId)
-        && (resource == null || existing().published == true || (isSignedIn() && existing().ownerId == request.auth.uid));
-      allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
-      allow create: if isSignedIn()
-        && isVerifiedUser()
+        && (resource == null || existing().published == true || (isStudioOwner() && existing().ownerId == request.auth.uid));
+      allow list: if isStudioOwner() && existing().ownerId == request.auth.uid;
+      allow create: if isStudioOwner()
         && isValidHandle(pageId)
         && isValidPage(incoming())
         && incoming().handle == pageId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isSignedIn()
-        && isVerifiedUser()
+      allow update: if isStudioOwner()
         && isValidHandle(pageId)
         && isValidPage(incoming())
         && existing().ownerId == request.auth.uid
@@ -257,35 +261,32 @@ service cloud.firestore {
           'blocks', 'dailyStats', 'trafficSources', 'totalVisits', 'published',
           'updatedAt'
         ]);
-      allow delete: if isSignedIn()
-        && isVerifiedUser()
+      allow delete: if isStudioOwner()
         && isValidHandle(pageId)
         && existing().ownerId == request.auth.uid;
 
       // Visitor Orders & Inquiry Submissions
       match /submissions/{submissionId} {
-        allow get: if isSignedIn()
-          && isVerifiedUser()
+        allow get: if isStudioOwner()
           && isValidHandle(pageId)
           && isValidId(submissionId)
           && isPageOwner(pageId);
-        allow list: if isSignedIn()
-          && isVerifiedUser()
+        allow list: if isStudioOwner()
           && existing().pageOwnerId == request.auth.uid;
         allow create: if isValidHandle(pageId)
           && isValidId(submissionId)
+          && submissionId.matches('^(ORD|INQ)_[0-9]{10,16}_[A-Za-z0-9]{2,16}$')
           && isValidSubmission(incoming(), pageId)
           && incoming().createdAt == request.time
           && (
-            (incoming().type == 'group-buy' && incoming().status == '결제완료')
-            || (incoming().type == 'digital-product' && incoming().status == '발송완료')
-            || (incoming().type == 'inquiry-form' && incoming().status == '답변대기')
+            (incoming().type == 'group-buy' && incoming().status == '결제완료' && 'blockId' in incoming() && incoming().blockId.size() >= 1)
+            || (incoming().type == 'digital-product' && incoming().status == '발송완료' && 'blockId' in incoming() && incoming().blockId.size() >= 1)
+            || (incoming().type == 'inquiry-form' && incoming().status == '답변대기' && incoming().amount == 0)
           )
           && exists(/databases/$(database)/documents/pages/$(pageId))
           && get(/databases/$(database)/documents/pages/$(pageId)).data.published == true
           && incoming().pageOwnerId == get(/databases/$(database)/documents/pages/$(pageId)).data.ownerId;
-        allow update: if isSignedIn()
-          && isVerifiedUser()
+        allow update: if isStudioOwner()
           && isValidHandle(pageId)
           && isValidId(submissionId)
           && isValidSubmission(incoming(), pageId)
@@ -297,8 +298,7 @@ service cloud.firestore {
           && incoming().createdAt == existing().createdAt
           && existing().status != '답변완료'
           && incoming().diff(existing()).affectedKeys().hasOnly(['status']);
-        allow delete: if isSignedIn()
-          && isVerifiedUser()
+        allow delete: if isStudioOwner()
           && isValidHandle(pageId)
           && isValidId(submissionId)
           && isPageOwner(pageId);
@@ -306,24 +306,23 @@ service cloud.firestore {
 
       // Visitor Visit & Click Events
       match /events/{eventId} {
-        allow get: if isSignedIn()
-          && isVerifiedUser()
+        allow get: if isStudioOwner()
           && isValidHandle(pageId)
           && isValidId(eventId)
           && isPageOwner(pageId);
-        allow list: if isSignedIn()
-          && isVerifiedUser()
+        allow list: if isStudioOwner()
           && existing().pageOwnerId == request.auth.uid;
         allow create: if isValidHandle(pageId)
           && isValidId(eventId)
+          && eventId.matches('^evt_[0-9]{10,16}_[A-Za-z0-9]{2,16}$')
           && isValidEvent(incoming(), pageId)
+          && incoming().blockId.size() >= 1
           && incoming().createdAt == request.time
           && exists(/databases/$(database)/documents/pages/$(pageId))
           && get(/databases/$(database)/documents/pages/$(pageId)).data.published == true
           && incoming().pageOwnerId == get(/databases/$(database)/documents/pages/$(pageId)).data.ownerId;
         allow update: if false;
-        allow delete: if isSignedIn()
-          && isVerifiedUser()
+        allow delete: if isStudioOwner()
           && isValidHandle(pageId)
           && isValidId(eventId)
           && isPageOwner(pageId);
@@ -331,24 +330,20 @@ service cloud.firestore {
 
       // Creator-Only Auto-DM Rules
       match /autoDmRules/{ruleId} {
-        allow get: if isSignedIn()
-          && isVerifiedUser()
+        allow get: if isStudioOwner()
           && isValidHandle(pageId)
           && isValidId(ruleId)
           && isPageOwner(pageId);
-        allow list: if isSignedIn()
-          && isVerifiedUser()
+        allow list: if isStudioOwner()
           && existing().pageOwnerId == request.auth.uid;
-        allow create: if isSignedIn()
-          && isVerifiedUser()
+        allow create: if isStudioOwner()
           && isValidHandle(pageId)
           && isValidId(ruleId)
           && isValidAutoDmRule(incoming(), pageId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
           && (isPageOwner(pageId) || isPageOwnerAfter(pageId));
-        allow update: if isSignedIn()
-          && isVerifiedUser()
+        allow update: if isStudioOwner()
           && isValidHandle(pageId)
           && isValidId(ruleId)
           && isValidAutoDmRule(incoming(), pageId)
@@ -362,8 +357,7 @@ service cloud.firestore {
             'targetBlockId', 'followerOnly', 'enabled',
             'sentCount', 'clickCount', 'updatedAt'
           ]);
-        allow delete: if isSignedIn()
-          && isVerifiedUser()
+        allow delete: if isStudioOwner()
           && isValidHandle(pageId)
           && isValidId(ruleId)
           && isPageOwner(pageId);
@@ -371,24 +365,20 @@ service cloud.firestore {
 
       // Creator-Only Auto-DM Logs
       match /autoDmLogs/{logId} {
-        allow get: if isSignedIn()
-          && isVerifiedUser()
+        allow get: if isStudioOwner()
           && isValidHandle(pageId)
           && isValidId(logId)
           && isPageOwner(pageId);
-        allow list: if isSignedIn()
-          && isVerifiedUser()
+        allow list: if isStudioOwner()
           && existing().pageOwnerId == request.auth.uid;
-        allow create: if isSignedIn()
-          && isVerifiedUser()
+        allow create: if isStudioOwner()
           && isValidHandle(pageId)
           && isValidId(logId)
           && isValidAutoDmLog(incoming(), pageId)
           && incoming().createdAt == request.time
           && (isPageOwner(pageId) || isPageOwnerAfter(pageId));
         allow update: if false;
-        allow delete: if isSignedIn()
-          && isVerifiedUser()
+        allow delete: if isStudioOwner()
           && isValidHandle(pageId)
           && isValidId(logId)
           && isPageOwner(pageId);

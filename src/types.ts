@@ -1,10 +1,14 @@
 export type ThemePresetId =
   | 'editorial-light'
   | 'coral-peach'
-  | 'sky-pop'
   | 'warm-linen'
+  | 'matcha-cream'
+  | 'sky-pop'
+  | 'lavender-mist'
+  | 'obsidian-dark'
   | 'botanical-slate'
-  | 'obsidian-dark';
+  | 'royal-plum'
+  | 'velvet-espresso';
 
 export type ButtonRadiusStyle = 'sharp' | 'soft' | 'rounded';
 

@@ -88,6 +88,24 @@ export async function signOutCreator(): Promise<void> {
   await signOut(auth);
 }
 
+export const OWNER_EMAIL = 'sonjg1230@gmail.com';
+
+export function isAuthorizedStudioUser(user: User | null): boolean {
+  return Boolean(
+    user &&
+      user.emailVerified &&
+      user.email &&
+      user.email.toLowerCase() === OWNER_EMAIL
+  );
+}
+
+export function sanitizeSafeExternalUrl(raw?: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return '';
+}
+
 export function sanitizeHandle(raw: string): string {
   return raw
     .trim()
