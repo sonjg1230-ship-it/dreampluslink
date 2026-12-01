@@ -94,6 +94,36 @@ function sanitizeBlocks(blocks: LinkBlock[]): Record<string, unknown>[] {
   );
 }
 
+const ALLOWED_THEMES = new Set([
+  'editorial-light',
+  'coral-peach',
+  'sky-pop',
+  'warm-linen',
+  'botanical-slate',
+  'obsidian-dark',
+]);
+const ALLOWED_BUTTON_STYLES = new Set(['sharp', 'soft', 'rounded']);
+const ALLOWED_HEADER_LAYOUTS = new Set([
+  'classic-center',
+  'cover-banner',
+  'split-card',
+  'hero-overlay',
+  'business-card',
+]);
+const ALLOWED_AVATAR_SHAPES = new Set(['circle', 'squircle', 'arch', 'portrait', 'none']);
+const ALLOWED_MEDIA_TYPES = new Set(['none', 'image', 'video', 'motion']);
+const ALLOWED_MOTION_PRESETS = new Set(['sunlight-linen', 'forest-aura', 'midnight-silk']);
+
+function isPermissionDeniedError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = (err as { code?: unknown }).code;
+  if (typeof code === 'string' && code.toLowerCase().includes('permission-denied')) {
+    return true;
+  }
+  const msg = (err as { message?: unknown }).message;
+  return typeof msg === 'string' && msg.toLowerCase().includes('permission');
+}
+
 function buildPagePayload(
   ownerId: string,
   handle: string,
@@ -101,20 +131,30 @@ function buildPagePayload(
   includeCreatedAt: boolean
 ): Record<string, unknown> {
   const p = state.profile;
+  const rawAccent = (p.accentColor || '#4F46E5').trim();
+  const safeAccent =
+    rawAccent.length >= 4 && rawAccent.length <= 20 ? rawAccent : '#4F46E5';
+
   const payload: Record<string, unknown> = {
     ownerId,
     handle,
     displayName: (p.displayName || '크리에이터').trim().slice(0, 80) || '크리에이터',
     bio: (p.bio || '').slice(0, 500),
     avatarUrl: safeMediaUrl(p.avatarUrl),
-    theme: p.theme || 'coral-peach',
-    buttonStyle: p.buttonStyle || 'soft',
-    accentColor: (p.accentColor || '#4F46E5').slice(0, 20),
-    headerLayout: p.headerLayout || 'cover-banner',
-    avatarShape: p.avatarShape || 'circle',
-    headerMediaType: p.headerMediaType || 'none',
+    theme: ALLOWED_THEMES.has(p.theme) ? p.theme : 'coral-peach',
+    buttonStyle: ALLOWED_BUTTON_STYLES.has(p.buttonStyle) ? p.buttonStyle : 'soft',
+    accentColor: safeAccent,
+    headerLayout: ALLOWED_HEADER_LAYOUTS.has(p.headerLayout)
+      ? p.headerLayout
+      : 'cover-banner',
+    avatarShape: ALLOWED_AVATAR_SHAPES.has(p.avatarShape) ? p.avatarShape : 'circle',
+    headerMediaType: ALLOWED_MEDIA_TYPES.has(p.headerMediaType)
+      ? p.headerMediaType
+      : 'none',
     headerMediaUrl: safeMediaUrl(p.headerMediaUrl),
-    headerMotionPreset: p.headerMotionPreset || 'forest-aura',
+    headerMotionPreset: ALLOWED_MOTION_PRESETS.has(p.headerMotionPreset)
+      ? p.headerMotionPreset
+      : 'forest-aura',
     businessCard: {
       company: (p.businessCard?.company || '').slice(0, 100),
       role: (p.businessCard?.role || '').slice(0, 100),
@@ -132,15 +172,15 @@ function buildPagePayload(
     blocks: sanitizeBlocks(state.blocks),
     dailyStats: state.dailyStats.slice(0, 30).map((d) => ({
       label: String(d.label || '').slice(0, 20),
-      visits: Math.max(0, Math.round(d.visits || 0)),
-      clicks: Math.max(0, Math.round(d.clicks || 0)),
+      visits: Math.min(100000000, Math.max(0, Math.round(d.visits || 0))),
+      clicks: Math.min(100000000, Math.max(0, Math.round(d.clicks || 0))),
     })),
     trafficSources: state.trafficSources.slice(0, 10).map((t) => ({
       channel: String(t.channel || '').slice(0, 80),
-      visits: Math.max(0, Math.round(t.visits || 0)),
+      visits: Math.min(100000000, Math.max(0, Math.round(t.visits || 0))),
       sharePct: Math.max(0, Math.min(100, Number(t.sharePct || 0))),
     })),
-    totalVisits: Math.max(0, Math.round(state.totalVisits || 0)),
+    totalVisits: Math.min(100000000, Math.max(0, Math.round(state.totalVisits || 0))),
     published: true,
     updatedAt: serverTimestamp(),
   };
@@ -175,7 +215,7 @@ export async function checkHandleAvailable(
     return Boolean(currentUserId && data.ownerId === currentUserId);
   } catch (err) {
     // Permission denied means document exists and is unpublished by another user
-    if (err instanceof Error && err.message.toLowerCase().includes('permission')) {
+    if (isPermissionDeniedError(err)) {
       return false;
     }
     handleFirestoreError(err, OperationType.GET, pagePath);
@@ -224,6 +264,10 @@ export async function ensureCreatorWorkspace(
   const pageRef = doc(db, 'pages', chosenHandle);
   const userRef = doc(db, 'users', user.uid);
 
+  const safeDisplayName =
+    (user.displayName || localState.profile.displayName || 'Creator').trim().slice(0, 80) ||
+    'Creator';
+
   const initialForUser: MoaLinkState = {
     ...localState,
     profile: {
@@ -233,55 +277,87 @@ export async function ensureCreatorWorkspace(
     },
   };
 
+  let existingPageSnap;
   try {
-    const batch = writeBatch(db);
-    batch.set(pageRef, buildPagePayload(user.uid, chosenHandle, initialForUser, true));
-    batch.set(userRef, {
-      uid: user.uid,
-      displayName: (user.displayName || initialForUser.profile.displayName || 'Creator').slice(0, 80),
-      primaryHandle: chosenHandle,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
+    existingPageSnap = await getDoc(pageRef);
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `pages/${chosenHandle}`);
+  }
 
-    // Seed starter Auto-DM rules into subcollection
-    for (const rule of INITIAL_STATE.autoDMRules) {
-      const ruleRef = doc(db, 'pages', chosenHandle, 'autoDmRules', rule.id);
-      batch.set(ruleRef, {
-        pageId: chosenHandle,
-        pageOwnerId: user.uid,
-        name: rule.name.slice(0, 120),
-        postTitle: rule.postTitle.slice(0, 160),
-        keywords: rule.keywords.slice(0, 20),
-        messageTemplate: rule.messageTemplate.slice(0, 1000),
-        targetBlockId: rule.targetBlockId.slice(0, 64),
-        followerOnly: rule.followerOnly,
-        enabled: rule.enabled,
-        sentCount: rule.sentCount,
-        clickCount: rule.clickCount,
+  const pageAlreadyOwned =
+    existingPageSnap.exists() && existingPageSnap.data().ownerId === user.uid;
+
+  try {
+    const primaryBatch = writeBatch(db);
+    if (!pageAlreadyOwned) {
+      primaryBatch.set(pageRef, buildPagePayload(user.uid, chosenHandle, initialForUser, true));
+    }
+    if (existingUserSnap.exists()) {
+      primaryBatch.update(userRef, {
+        displayName: safeDisplayName,
+        primaryHandle: chosenHandle,
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      primaryBatch.set(userRef, {
+        uid: user.uid,
+        displayName: safeDisplayName,
+        primaryHandle: chosenHandle,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
     }
-
-    for (const log of INITIAL_STATE.autoDMLogs) {
-      const logRef = doc(db, 'pages', chosenHandle, 'autoDmLogs', log.id);
-      batch.set(logRef, {
-        pageId: chosenHandle,
-        pageOwnerId: user.uid,
-        timestamp: log.timestamp.slice(0, 40),
-        instagramUser: log.instagramUser.slice(0, 80),
-        commentText: log.commentText.slice(0, 500),
-        matchedRuleName: log.matchedRuleName.slice(0, 120),
-        dmPreview: log.dmPreview.slice(0, 1000),
-        status: log.status,
-        createdAt: serverTimestamp(),
-      });
-    }
-
-    await batch.commit();
+    await primaryBatch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `pages/${chosenHandle}`);
+  }
+
+  if (!pageAlreadyOwned) {
+    try {
+      const seedBatch = writeBatch(db);
+      for (const rule of INITIAL_STATE.autoDMRules) {
+        const ruleRef = doc(db, 'pages', chosenHandle, 'autoDmRules', rule.id);
+        const safeKeywords = rule.keywords
+          .map((k) => k.trim().slice(0, 40))
+          .filter(Boolean)
+          .slice(0, 20);
+        if (safeKeywords.length === 0) safeKeywords.push('링크');
+        seedBatch.set(ruleRef, {
+          pageId: chosenHandle,
+          pageOwnerId: user.uid,
+          name: rule.name.slice(0, 120) || '자동 DM 규칙',
+          postTitle: rule.postTitle.slice(0, 160) || '전체 게시물',
+          keywords: safeKeywords,
+          messageTemplate: rule.messageTemplate.slice(0, 1000) || '링크 안내드립니다.',
+          targetBlockId: rule.targetBlockId.slice(0, 64),
+          followerOnly: rule.followerOnly,
+          enabled: rule.enabled,
+          sentCount: Math.max(0, Math.round(rule.sentCount || 0)),
+          clickCount: Math.max(0, Math.round(rule.clickCount || 0)),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      for (const log of INITIAL_STATE.autoDMLogs) {
+        const logRef = doc(db, 'pages', chosenHandle, 'autoDmLogs', log.id);
+        seedBatch.set(logRef, {
+          pageId: chosenHandle,
+          pageOwnerId: user.uid,
+          timestamp: log.timestamp.slice(0, 40) || '방금 전',
+          instagramUser: log.instagramUser.slice(0, 80) || '@guest',
+          commentText: log.commentText.slice(0, 500) || '댓글',
+          matchedRuleName: log.matchedRuleName.slice(0, 120) || '자동 DM 규칙',
+          dmPreview: log.dmPreview.slice(0, 1000) || '안내 메시지',
+          status: log.status,
+          createdAt: serverTimestamp(),
+        });
+      }
+
+      await seedBatch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `pages/${chosenHandle}/autoDmRules`);
+    }
   }
 
   return chosenHandle;
@@ -342,51 +418,64 @@ export async function changeCreatorHandle(
   };
 
   try {
-    const batch = writeBatch(db);
-    batch.set(
+    const primaryBatch = writeBatch(db);
+    primaryBatch.set(
       doc(db, 'pages', nextHandle),
       buildPagePayload(user.uid, nextHandle, nextState, true)
     );
-    batch.update(doc(db, 'users', user.uid), {
+    primaryBatch.update(doc(db, 'users', user.uid), {
       primaryHandle: nextHandle,
       updatedAt: serverTimestamp(),
     });
-
-    for (const rule of currentRules) {
-      batch.set(doc(db, 'pages', nextHandle, 'autoDmRules', rule.id), {
-        pageId: nextHandle,
-        pageOwnerId: user.uid,
-        name: rule.name.slice(0, 120),
-        postTitle: rule.postTitle.slice(0, 160),
-        keywords: rule.keywords.slice(0, 20),
-        messageTemplate: rule.messageTemplate.slice(0, 1000),
-        targetBlockId: rule.targetBlockId.slice(0, 64),
-        followerOnly: rule.followerOnly,
-        enabled: rule.enabled,
-        sentCount: rule.sentCount,
-        clickCount: rule.clickCount,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    }
-
-    for (const log of currentLogs.slice(0, 20)) {
-      batch.set(doc(db, 'pages', nextHandle, 'autoDmLogs', log.id), {
-        pageId: nextHandle,
-        pageOwnerId: user.uid,
-        timestamp: log.timestamp.slice(0, 40),
-        instagramUser: log.instagramUser.slice(0, 80),
-        commentText: log.commentText.slice(0, 500),
-        matchedRuleName: log.matchedRuleName.slice(0, 120),
-        dmPreview: log.dmPreview.slice(0, 1000),
-        status: log.status,
-        createdAt: serverTimestamp(),
-      });
-    }
-
-    await batch.commit();
+    await primaryBatch.commit();
   } catch (err) {
     handleFirestoreError(err, OperationType.WRITE, `pages/${nextHandle}`);
+  }
+
+  if (currentRules.length > 0 || currentLogs.length > 0) {
+    try {
+      const childBatch = writeBatch(db);
+      for (const rule of currentRules) {
+        const safeKeywords = rule.keywords
+          .map((k) => k.trim().slice(0, 40))
+          .filter(Boolean)
+          .slice(0, 20);
+        if (safeKeywords.length === 0) safeKeywords.push('링크');
+        childBatch.set(doc(db, 'pages', nextHandle, 'autoDmRules', rule.id), {
+          pageId: nextHandle,
+          pageOwnerId: user.uid,
+          name: rule.name.trim().slice(0, 120) || '자동 DM 규칙',
+          postTitle: rule.postTitle.trim().slice(0, 160) || '전체 게시물',
+          keywords: safeKeywords,
+          messageTemplate: rule.messageTemplate.trim().slice(0, 1000) || '링크 안내드립니다.',
+          targetBlockId: rule.targetBlockId.slice(0, 64),
+          followerOnly: Boolean(rule.followerOnly),
+          enabled: Boolean(rule.enabled),
+          sentCount: Math.max(0, Math.round(rule.sentCount || 0)),
+          clickCount: Math.max(0, Math.round(rule.clickCount || 0)),
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      }
+
+      for (const log of currentLogs.slice(0, 20)) {
+        childBatch.set(doc(db, 'pages', nextHandle, 'autoDmLogs', log.id), {
+          pageId: nextHandle,
+          pageOwnerId: user.uid,
+          timestamp: log.timestamp.slice(0, 40) || '방금 전',
+          instagramUser: log.instagramUser.slice(0, 80) || '@guest',
+          commentText: log.commentText.slice(0, 500) || '댓글',
+          matchedRuleName: log.matchedRuleName.slice(0, 120) || '자동 DM 규칙',
+          dmPreview: log.dmPreview.slice(0, 1000) || '안내 메시지',
+          status: log.status,
+          createdAt: serverTimestamp(),
+        });
+      }
+
+      await childBatch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `pages/${nextHandle}/autoDmRules`);
+    }
   }
 
   return { ok: true, handle: nextHandle };
@@ -404,7 +493,7 @@ export async function fetchPublicPage(
     if (!snap.exists()) return null;
     return parsePageDoc(snap.data());
   } catch (err) {
-    if (err instanceof Error && err.message.toLowerCase().includes('permission')) {
+    if (isPermissionDeniedError(err)) {
       return null;
     }
     handleFirestoreError(err, OperationType.GET, path);
@@ -544,6 +633,13 @@ export async function upsertAutoDmRuleInFirestore(
   isNew: boolean
 ): Promise<void> {
   const path = `pages/${pageId}/autoDmRules/${rule.id}`;
+  const safeKeywords = rule.keywords
+    .map((k) => k.trim().slice(0, 40))
+    .filter(Boolean)
+    .slice(0, 20);
+  if (safeKeywords.length === 0) safeKeywords.push('링크');
+  const safeTemplate = rule.messageTemplate.trim().slice(0, 1000) || '링크 안내드립니다.';
+
   try {
     const ref = doc(db, 'pages', pageId, 'autoDmRules', rule.id);
     if (isNew) {
@@ -552,8 +648,8 @@ export async function upsertAutoDmRuleInFirestore(
         pageOwnerId,
         name: rule.name.trim().slice(0, 120) || '새 자동 DM 규칙',
         postTitle: rule.postTitle.trim().slice(0, 160) || '전체 게시물',
-        keywords: rule.keywords.slice(0, 20).map((k) => k.trim().slice(0, 40)),
-        messageTemplate: rule.messageTemplate.trim().slice(0, 1000),
+        keywords: safeKeywords,
+        messageTemplate: safeTemplate,
         targetBlockId: rule.targetBlockId.slice(0, 64),
         followerOnly: Boolean(rule.followerOnly),
         enabled: Boolean(rule.enabled),
@@ -566,8 +662,8 @@ export async function upsertAutoDmRuleInFirestore(
       await updateDoc(ref, {
         name: rule.name.trim().slice(0, 120) || '자동 DM 규칙',
         postTitle: rule.postTitle.trim().slice(0, 160) || '전체 게시물',
-        keywords: rule.keywords.slice(0, 20).map((k) => k.trim().slice(0, 40)),
-        messageTemplate: rule.messageTemplate.trim().slice(0, 1000),
+        keywords: safeKeywords,
+        messageTemplate: safeTemplate,
         targetBlockId: rule.targetBlockId.slice(0, 64),
         followerOnly: Boolean(rule.followerOnly),
         enabled: Boolean(rule.enabled),

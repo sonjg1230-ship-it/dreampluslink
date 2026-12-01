@@ -42,6 +42,12 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/pages/$(pageId)).data.ownerId == request.auth.uid;
     }
 
+    function isPageOwnerAfter(pageId) {
+      return isSignedIn()
+        && existsAfter(/databases/$(database)/documents/pages/$(pageId))
+        && getAfter(/databases/$(database)/documents/pages/$(pageId)).data.ownerId == request.auth.uid;
+    }
+
     // Validation Blueprints
     function isValidUser(data) {
       return data.keys().hasAll(['uid', 'displayName', 'primaryHandle', 'createdAt', 'updatedAt'])
@@ -226,7 +232,7 @@ service cloud.firestore {
     // Published Multi-Link Pages
     match /pages/{pageId} {
       allow get: if isValidHandle(pageId)
-        && (existing().published == true || (isSignedIn() && existing().ownerId == request.auth.uid));
+        && (resource == null || existing().published == true || (isSignedIn() && existing().ownerId == request.auth.uid));
       allow list: if isSignedIn() && existing().ownerId == request.auth.uid;
       allow create: if isSignedIn()
         && isVerifiedUser()
@@ -340,7 +346,7 @@ service cloud.firestore {
           && isValidAutoDmRule(incoming(), pageId)
           && incoming().createdAt == request.time
           && incoming().updatedAt == request.time
-          && isPageOwner(pageId);
+          && (isPageOwner(pageId) || isPageOwnerAfter(pageId));
         allow update: if isSignedIn()
           && isVerifiedUser()
           && isValidHandle(pageId)
@@ -379,7 +385,7 @@ service cloud.firestore {
           && isValidId(logId)
           && isValidAutoDmLog(incoming(), pageId)
           && incoming().createdAt == request.time
-          && isPageOwner(pageId);
+          && (isPageOwner(pageId) || isPageOwnerAfter(pageId));
         allow update: if false;
         allow delete: if isSignedIn()
           && isVerifiedUser()
