@@ -33,6 +33,8 @@ export type BlockType =
   | 'media'
   | 'section-header';
 
+export type BlockCardSize = 'small' | 'medium' | 'large';
+
 export interface SnsLinks {
   instagram: string;
   youtube: string;
@@ -69,6 +71,7 @@ export interface ProfileConfig {
 export interface LinkBlock {
   id: string;
   type: BlockType;
+  cardSize?: BlockCardSize;
   title: string;
   subtitle?: string;
   url?: string;

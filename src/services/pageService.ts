@@ -65,6 +65,10 @@ function sanitizeBlocks(blocks: LinkBlock[]): Record<string, unknown>[] {
     stripUndefined({
       id: String(b.id || '').slice(0, 64),
       type: b.type,
+      cardSize:
+        b.cardSize === 'small' || b.cardSize === 'medium' || b.cardSize === 'large'
+          ? b.cardSize
+          : undefined,
       title: String(b.title || '').slice(0, 140),
       subtitle: b.subtitle !== undefined ? String(b.subtitle).slice(0, 300) : undefined,
       url: b.url !== undefined ? String(b.url).slice(0, 500) : undefined,

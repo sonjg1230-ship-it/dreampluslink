@@ -14,7 +14,7 @@ import {
   ShoppingBag,
   Trash2,
 } from 'lucide-react';
-import { BlockType, LinkBlock } from '../types';
+import { BlockCardSize, BlockType, LinkBlock } from '../types';
 
 interface BlockEditorPanelProps {
   blocks: LinkBlock[];
@@ -74,6 +74,69 @@ const THUMBNAIL_SAMPLES = [
   { label: '카메라 프리셋', url: '/src/assets/images/product_preset_guide_1796111514142.jpg' },
 ];
 
+const CARD_SIZE_OPTIONS: {
+  id: BlockCardSize;
+  label: string;
+  desc: string;
+}[] = [
+  { id: 'small', label: '작은카드', desc: '슬림 1줄 리스트형' },
+  { id: 'medium', label: '중간카드', desc: '썸네일 + 가로 카드형' },
+  { id: 'large', label: '큰카드', desc: '상단 커버 대형 카드형' },
+];
+
+function getDefaultCardSize(type: BlockType): BlockCardSize {
+  if (type === 'group-buy') return 'large';
+  if (type === 'digital-product' || type === 'inquiry-form') return 'medium';
+  return 'small';
+}
+
+function getCardSizeLabel(size: BlockCardSize): string {
+  if (size === 'large') return '큰카드';
+  if (size === 'medium') return '중간카드';
+  return '작은카드';
+}
+
+function CardLayoutWireframe({ size, active }: { size: BlockCardSize; active: boolean }) {
+  const stroke = active ? 'bg-[#4F46E5]' : 'bg-[#64748B]';
+  const soft = active ? 'bg-[#C7D2FE]' : 'bg-[#E2E8F0]';
+
+  if (size === 'small') {
+    return (
+      <div className="w-full h-11 rounded-md border border-[#E2E8F0] bg-[#FAFBFD] px-2 flex items-center gap-2">
+        <div className={`w-5 h-5 rounded-sm shrink-0 ${soft}`} />
+        <div className="flex-1 space-y-1">
+          <div className={`h-1.5 w-3/4 rounded-full ${stroke}`} />
+          <div className={`h-1 w-1/2 rounded-full ${soft}`} />
+        </div>
+        <div className={`w-3 h-3 rounded-full shrink-0 ${soft}`} />
+      </div>
+    );
+  }
+
+  if (size === 'medium') {
+    return (
+      <div className="w-full h-11 rounded-md border border-[#E2E8F0] bg-[#FAFBFD] p-1.5 flex items-center gap-2">
+        <div className={`w-8 h-8 rounded-sm shrink-0 ${soft}`} />
+        <div className="flex-1 space-y-1">
+          <div className={`h-1.5 w-4/5 rounded-full ${stroke}`} />
+          <div className={`h-1 w-2/3 rounded-full ${soft}`} />
+          <div className={`h-2 w-8 rounded-xs ${stroke} opacity-75`} />
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="w-full h-11 rounded-md border border-[#E2E8F0] bg-[#FAFBFD] overflow-hidden flex flex-col">
+      <div className={`w-full h-5 ${soft}`} />
+      <div className="px-1.5 py-1 flex items-center justify-between gap-1.5">
+        <div className={`h-1.5 w-2/3 rounded-full ${stroke}`} />
+        <div className={`h-2 w-5 rounded-xs ${stroke} opacity-80`} />
+      </div>
+    </div>
+  );
+}
+
 export const BlockEditorPanel: React.FC<BlockEditorPanelProps> = ({
   blocks,
   onChangeBlocks,
@@ -83,12 +146,14 @@ export const BlockEditorPanel: React.FC<BlockEditorPanelProps> = ({
   const handleAddBlock = (type: BlockType) => {
     const id = `blk-${Date.now()}`;
     let newBlock: LinkBlock;
+    const defaultSize = getDefaultCardSize(type);
 
     switch (type) {
       case 'group-buy':
         newBlock = {
           id,
           type,
+          cardSize: defaultSize,
           title: '신규 한정 공동구매 상품',
           subtitle: '단독 구성 및 특가 혜택을 입력하세요',
           highlightLabel: '공동구매 진행중',
@@ -108,6 +173,7 @@ export const BlockEditorPanel: React.FC<BlockEditorPanelProps> = ({
         newBlock = {
           id,
           type,
+          cardSize: defaultSize,
           title: '새 디지털 템플릿 / 가이드북',
           subtitle: '결제 즉시 이메일로 다운로드 링크가 전송됩니다',
           highlightLabel: '디지털 파일',
@@ -124,6 +190,7 @@ export const BlockEditorPanel: React.FC<BlockEditorPanelProps> = ({
         newBlock = {
           id,
           type,
+          cardSize: defaultSize,
           title: '협업 · 1:1 문의 접수',
           subtitle: '성함과 연락처를 남겨주시면 빠르게 회신드립니다.',
           formTopicOptions: ['브랜드 협찬', '공동구매 제안', '기타 문의'],
@@ -136,9 +203,11 @@ export const BlockEditorPanel: React.FC<BlockEditorPanelProps> = ({
         newBlock = {
           id,
           type,
+          cardSize: defaultSize,
           title: '새 유튜브 / 릴스 콘텐츠',
           subtitle: 'YouTube · 하이라이트 영상 보기',
           url: 'https://youtube.com',
+          thumbnailUrl: THUMBNAIL_SAMPLES[2].url,
           buttonText: '영상 보러가기',
           enabled: true,
           clicks: 0,
@@ -157,9 +226,11 @@ export const BlockEditorPanel: React.FC<BlockEditorPanelProps> = ({
         newBlock = {
           id,
           type: 'link',
+          cardSize: defaultSize,
           title: '새 링크 제목',
           subtitle: '간단한 설명을 입력하세요',
           url: 'https://dreamplus.link',
+          thumbnailUrl: THUMBNAIL_SAMPLES[1].url,
           buttonText: '바로가기',
           enabled: true,
           clicks: 0,
@@ -322,10 +393,14 @@ export const BlockEditorPanel: React.FC<BlockEditorPanelProps> = ({
                     <div className="text-[13px] font-semibold text-[#141824] truncate">
                       {block.title || '(제목 없음)'}
                     </div>
-                    <div className="flex items-center gap-2 text-[11px] text-[#64748B] mt-0.5">
+                    <div className="flex items-center gap-2 text-[11px] text-[#64748B] mt-0.5 flex-wrap">
                       <span>{meta.label}</span>
                       {block.type !== 'section-header' && (
                         <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-medium text-[#4F46E5]">
+                            {getCardSizeLabel(block.cardSize || getDefaultCardSize(block.type))}
+                          </span>
                           <span aria-hidden="true">·</span>
                           <span className="tabular-nums">클릭 {block.clicks.toLocaleString('ko-KR')}회</span>
                         </>
@@ -333,7 +408,7 @@ export const BlockEditorPanel: React.FC<BlockEditorPanelProps> = ({
                       {block.price !== undefined && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="tabular-nums font-medium text-[#4F46E5]">
+                          <span className="tabular-nums font-medium text-[#141824]">
                             {block.price.toLocaleString('ko-KR')}원
                           </span>
                         </>
@@ -397,7 +472,47 @@ export const BlockEditorPanel: React.FC<BlockEditorPanelProps> = ({
 
                 {/* Expanded Inline Form */}
                 {isExpanded && (
-                  <div className="px-4 pb-4 pt-3 border-t border-[#ECEAE4] space-y-3 bg-[#FCFBF9] rounded-b-xl">
+                  <div className="px-4 pb-4 pt-3 border-t border-[#ECEAE4] space-y-3.5 bg-[#FCFBF9] rounded-b-xl">
+                    {block.type !== 'section-header' && (
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#66645E] mb-1.5">
+                          카드 레이아웃 (작은카드 · 중간카드 · 큰카드)
+                        </label>
+                        <div className="grid grid-cols-3 gap-2">
+                          {CARD_SIZE_OPTIONS.map((opt) => {
+                            const currentSize = block.cardSize || getDefaultCardSize(block.type);
+                            const active = currentSize === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() => updateBlock(block.id, { cardSize: opt.id })}
+                                className={`p-2 rounded-lg border text-left transition-colors space-y-1.5 ${
+                                  active
+                                    ? 'border-[#4F46E5] bg-[#EEF2FF]/70'
+                                    : 'border-[#DCDAD4] bg-white hover:border-[#A5B4FC]'
+                                }`}
+                              >
+                                <CardLayoutWireframe size={opt.id} active={active} />
+                                <div>
+                                  <div
+                                    className={`text-[11px] font-bold ${
+                                      active ? 'text-[#4F46E5]' : 'text-[#141824]'
+                                    }`}
+                                  >
+                                    {opt.label}
+                                  </div>
+                                  <div className="text-[10px] text-[#64748B] truncate">
+                                    {opt.desc}
+                                  </div>
+                                </div>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <div className={block.type === 'section-header' ? 'sm:col-span-2' : ''}>
                         <label className="block text-[11px] font-semibold text-[#66645E] mb-1">
@@ -427,30 +542,66 @@ export const BlockEditorPanel: React.FC<BlockEditorPanelProps> = ({
                     </div>
 
                     {(block.type === 'link' || block.type === 'media') && (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <div>
-                          <label className="block text-[11px] font-semibold text-[#66645E] mb-1">
-                            연결 URL
-                          </label>
-                          <input
-                            type="url"
-                            value={block.url || ''}
-                            onChange={(e) => updateBlock(block.id, { url: e.target.value })}
-                            className="w-full px-3 py-2 text-xs font-mono-num border border-[#DCDAD4] rounded-lg bg-white focus:outline-none focus:border-[#141413]"
-                          />
+                      <>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-semibold text-[#66645E] mb-1">
+                              연결 URL
+                            </label>
+                            <input
+                              type="url"
+                              value={block.url || ''}
+                              onChange={(e) => updateBlock(block.id, { url: e.target.value })}
+                              className="w-full px-3 py-2 text-xs font-mono-num border border-[#DCDAD4] rounded-lg bg-white focus:outline-none focus:border-[#141413]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-semibold text-[#66645E] mb-1">
+                              버튼/유형 라벨
+                            </label>
+                            <input
+                              type="text"
+                              value={block.buttonText || ''}
+                              onChange={(e) => updateBlock(block.id, { buttonText: e.target.value })}
+                              className="w-full px-3 py-2 text-xs border border-[#DCDAD4] rounded-lg bg-white focus:outline-none focus:border-[#141413]"
+                            />
+                          </div>
                         </div>
                         <div>
                           <label className="block text-[11px] font-semibold text-[#66645E] mb-1">
-                            버튼/유형 라벨
+                            카드 썸네일 이미지 (중간카드·큰카드용)
                           </label>
-                          <input
-                            type="text"
-                            value={block.buttonText || ''}
-                            onChange={(e) => updateBlock(block.id, { buttonText: e.target.value })}
-                            className="w-full px-3 py-2 text-xs border border-[#DCDAD4] rounded-lg bg-white focus:outline-none focus:border-[#141413]"
-                          />
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => updateBlock(block.id, { thumbnailUrl: '' })}
+                              className={`px-2.5 py-1.5 text-[11px] font-medium border rounded-lg transition-colors ${
+                                !block.thumbnailUrl
+                                  ? 'border-[#141413] bg-[#141413] text-white'
+                                  : 'border-[#DCDAD4] bg-white text-[#66645E] hover:text-[#141413]'
+                              }`}
+                            >
+                              아이콘만
+                            </button>
+                            {THUMBNAIL_SAMPLES.map((sample) => (
+                              <button
+                                key={sample.url}
+                                type="button"
+                                onClick={() =>
+                                  updateBlock(block.id, { thumbnailUrl: sample.url })
+                                }
+                                className={`px-2.5 py-1.5 text-[11px] font-medium border rounded-lg transition-colors whitespace-nowrap ${
+                                  block.thumbnailUrl === sample.url
+                                    ? 'border-[#141413] bg-[#141413] text-white'
+                                    : 'border-[#DCDAD4] bg-white text-[#66645E] hover:text-[#141413]'
+                                }`}
+                              >
+                                {sample.label}
+                              </button>
+                            ))}
+                          </div>
                         </div>
-                      </div>
+                      </>
                     )}
 
                     {(block.type === 'group-buy' || block.type === 'digital-product') && (
